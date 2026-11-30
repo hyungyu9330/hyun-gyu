@@ -1439,6 +1439,11 @@ function renderSalaryTab(){
 
 let salaryChartInstance = null;
 let monthlyTargetChartInstance = null;
+// 회사 소득현황명세의 실제 지급액(세전). 있으면 계산값 대신 이 값을 씀
+function actualGrossFor(memberId, monthStr){
+  const v = (STATE.memberParams[`${memberId}_${monthStr}`] || {}).actualGross;
+  return hasVal(v) && v !== '' ? Number(v) : null;
+}
 function renderYearlySalary(){
   const memberId = activeMemberId();
   const year = document.getElementById('salaryYearSelect').value || String(new Date().getFullYear());
@@ -1447,17 +1452,21 @@ function renderYearlySalary(){
   for (let m = 1; m <= 12; m++){
     const monthStr = `${year}-${String(m).padStart(2,'0')}`;
     const r = computeSalary(memberId, monthStr);
-    monthly.push({ month: m, gross: r.grossSalary, net: r.netSalary });
-    yearlyNet += r.netSalary; yearlyGross += r.grossSalary;
+    const a = actualGrossFor(memberId, monthStr);
+    const gross = a !== null ? a : r.grossSalary;
+    const net = gross * (1 - TAX_RATE);
+    monthly.push({ month: m, gross, net, actual: a !== null });
+    yearlyNet += net; yearlyGross += gross;
   }
-  document.getElementById('yearlyTotalLabel').textContent = `${year}년 세후 합계 (세전 ${won(yearlyGross)})`;
+  const actualCount = monthly.filter(m => m.actual).length;
+  document.getElementById('yearlyTotalLabel').textContent = `${year}년 세후 합계 (세전 ${won(yearlyGross)}${actualCount ? ` · 실제 지급 ${actualCount}개월 반영` : ''})`;
   document.getElementById('yearlyTotalValue').textContent = won(yearlyNet);
 
   document.getElementById('monthlySalaryTable').innerHTML = `
     <div style="overflow-x:auto;">
       <table>
-        <thead><tr><th>월</th><th>세전</th><th>세후</th></tr></thead>
-        <tbody>${monthly.map(m => `<tr><td>${m.month}월</td><td>${won(m.gross)}</td><td>${won(m.net)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th>월</th><th>세전</th><th>세후</th><th>구분</th></tr></thead>
+        <tbody>${monthly.map(m => `<tr><td>${m.month}월</td><td>${won(m.gross)}</td><td>${won(m.net)}</td><td>${m.actual ? '<span class="muted-tag" style="background:var(--teal-light);color:var(--teal);">실제</span>' : '<span class="muted-tag">계산</span>'}</td></tr>`).join('')}</tbody>
       </table>
     </div>`;
 
@@ -1470,7 +1479,7 @@ function renderYearlySalary(){
       datasets: [{
         label: '세후 급여',
         data: monthly.map(m => m.net),
-        backgroundColor: '#2f5eff',
+        backgroundColor: monthly.map(m => m.actual ? '#0a1a5c' : '#2f5eff'),
         borderRadius: 4
       }]
     },
@@ -1503,11 +1512,22 @@ function renderSalaryResult(){
   const monthStr = document.getElementById('salaryMonthInput').value || currentMonthStr();
   const mi = getMemberInputs(memberId, monthStr);
   const r = computeSalary(memberId, monthStr);
+  const actualG = actualGrossFor(memberId, monthStr);
 
   document.getElementById('salaryResultBox').innerHTML = `
     <div class="result-hero">
-      <div class="label">${monthStr} 실지급 예상액 (세후, 3.3% 원천징수 반영)</div>
-      <div class="value">${won(r.netSalary)}</div>
+      <div class="label">${monthStr} ${actualG !== null ? '실지급액 (회사 소득현황 기준, 세후 3.3% 반영)' : '실지급 예상액 (세후, 3.3% 원천징수 반영)'}</div>
+      <div class="value">${won(actualG !== null ? actualG * (1 - TAX_RATE) : r.netSalary)}</div>
+      ${actualG !== null ? `<div class="label" style="margin-top:6px;">앱 계산값 세후 ${won(r.netSalary)} · 차이 ${won(actualG * (1 - TAX_RATE) - r.netSalary)}</div>` : ''}
+    </div>
+    <div class="card">
+      <h2>📄 실제 지급액 (회사 소득현황명세)</h2>
+      <p style="font-size:12px;color:var(--sub);margin:0 0 8px;">회사에서 받은 이 달 지급액(세전)을 넣으면 연간 현황·차트에 계산값 대신 실제 금액이 쓰여요. 비워두면 앱 계산값을 씁니다.</p>
+      <div class="field-row">
+        <input type="number" id="actualGrossInput" placeholder="세전 지급액(원)" value="${actualG !== null ? actualG : ''}" />
+        <button class="btn small" id="saveActualGrossBtn" style="flex:0 0 auto;">저장</button>
+        <button class="btn ghost small" id="clearActualGrossBtn" style="flex:0 0 auto;">지우기</button>
+      </div>
     </div>
     <div class="card">
       <h2>내 실적 직접 입력</h2>
@@ -1584,6 +1604,22 @@ function renderSalaryResult(){
   `;
 
   renderCampaignHistory(memberId, monthStr);
+
+  const saveActual = async (val) => {
+    const key = `${memberId}_${monthStr}`;
+    const latest = await kvGet('memberParams', {});
+    const obj = Object.assign({}, latest[key] || {});
+    if (val === null) delete obj.actualGross; else obj.actualGross = val;
+    latest[key] = obj;
+    STATE.memberParams = latest;
+    if (await kvSet('memberParams', latest)){ showToast(val === null ? '실제 지급액을 지웠어요' : '실제 지급액을 저장했어요'); renderSalaryTab(); }
+  };
+  document.getElementById('saveActualGrossBtn').onclick = () => {
+    const v = Number(document.getElementById('actualGrossInput').value);
+    if (!v || v < 0){ showToast('세전 지급액을 입력하세요'); return; }
+    saveActual(Math.round(v));
+  };
+  document.getElementById('clearActualGrossBtn').onclick = () => saveActual(null);
   bindAdviceHandlers(memberId, monthStr, r);
 
   document.getElementById('saveCampaignOverrideBtn').addEventListener('click', async () => {
