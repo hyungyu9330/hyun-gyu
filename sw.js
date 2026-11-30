@@ -1,6 +1,6 @@
 // 급여계산기 서비스워커: 앱 껍데기만 저장하고, 데이터(Supabase)와 AI 호출은 절대 저장하지 않습니다.
 // 코드를 고쳐 다시 올릴 때는 VERSION 숫자를 올리세요.
-const VERSION = 'pod12-salary-v1';
+const VERSION = 'pod12-salary-v3';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com'];
 

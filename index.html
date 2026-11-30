@@ -1259,6 +1259,18 @@ function findCarryRates(memberId, beforeMonthStr){
       return Object.assign(defaultMemberInputs(), saved);
     }
   }
+  // 이전 달에 저장값이 하나도 없으면(처음 쓰기 시작한 달 이전), 수당율·유지수당율만 가장 가까운 이후 저장값을 사용
+  m = beforeMonthStr;
+  for (let i = 0; i < 24; i++){
+    const saved = STATE.memberParams[`${memberId}_${m}`];
+    if (saved && (hasVal(saved.commissionRate) || hasVal(saved.retentionRate))){
+      const d = defaultMemberInputs();
+      if (hasVal(saved.commissionRate)) d.commissionRate = saved.commissionRate;
+      if (hasVal(saved.retentionRate)) d.retentionRate = saved.retentionRate;
+      return d;
+    }
+    m = shiftMonth(m, 1);
+  }
   return defaultMemberInputs();
 }
 function getMemberInputs(memberId, monthStr){
@@ -1340,13 +1352,13 @@ function computeSalary(memberId, monthStr){
   const payMi = getMemberInputs(memberId, productionMonth);
 
   // 생명사: CANP × 수당율 × 유지수당율 × 0.7 (전월 실적 기준)
-  const baseCommission = payMi.canp * (payMi.commissionRate/100) * (payMi.retentionRate/100) * 0.7;
+  // 실적(CANP·손보월납)은 전월 것, 수당율·유지수당율·BP·유지CANP는 지금 보고 있는 달 화면에 입력한 값(없으면 직전 값 이어받기)
+  const baseCommission = payMi.canp * (mi.commissionRate/100) * (mi.retentionRate/100) * 0.7;
   // 손보사: 월납×6.9 (전월 실적 기준)
   const damageCommission = payMi.damagePremium * 6.9;
   // 유지수수료 (20회차부터): 유지CANP × 1% (전월 입력 기준)
-  const maintenanceFee = payMi.maintenanceCanp * 0.01;
-  // 현재 BP도 전월 입력분이 이번 달에 지급됨
-  const paidBP = payMi.currentBP;
+  const maintenanceFee = mi.maintenanceCanp * 0.01;
+  const paidBP = mi.currentBP;
 
   // 이번 달 새로 적립되는 시책 (지급은 나중에) — override 있으면 override, 없으면 자동계산
   const earned13AutoVal = earned13Auto(memberId, monthStr);
@@ -1385,7 +1397,7 @@ function computeSalary(memberId, monthStr){
     totalPremium, totalCanp, totalDamage, totalLifeCount,
     remainLifeCount, remainCanp, remainDamagePremium,
     baseCommission, damageCommission, maintenanceFee, paidBP, productionMonth,
-    payCommissionRate: payMi.commissionRate, payRetentionRate: payMi.retentionRate,
+    payCommissionRate: mi.commissionRate, payRetentionRate: mi.retentionRate,
     earned13ThisMonth, earnedDamageCampaignThisMonth,
     earned13Auto: earned13AutoVal, earnedDamageCampaignAuto: earnedDamageCampaignAutoVal,
     has13Override, hasDmgOverride,
@@ -1537,14 +1549,14 @@ function renderSalaryResult(){
       <div class="breakdown-row"><span>손보 수당 (${r.productionMonth} 손보월납×6.9)</span><span class="amt">${won(r.damageCommission)}</span></div>
       <div class="breakdown-row"><span>13회차 시책 지급 (${r.earnMonthFor13} 적립분)</span><span class="amt">${won(r.payable13)}</span></div>
       <div class="breakdown-row"><span>익월 시책 지급 (${r.earnMonthForDamageCampaign} 적립분)</span><span class="amt">${won(r.payableDamageCampaign)}</span></div>
-      <div class="breakdown-row"><span>현재 BP (${r.productionMonth} 입력분)</span><span class="amt">${won(r.paidBP)}</span></div>
-      <div class="breakdown-row"><span>유지수수료 (${r.productionMonth} 유지CANP×1%)</span><span class="amt">${won(r.maintenanceFee)}</span></div>
+      <div class="breakdown-row"><span>현재 BP (${monthStr} 입력값)</span><span class="amt">${won(r.paidBP)}</span></div>
+      <div class="breakdown-row"><span>유지수수료 (${monthStr} 유지CANP×1%)</span><span class="amt">${won(r.maintenanceFee)}</span></div>
       <div class="breakdown-row"><span>기타 조정</span><span class="amt">${won(r.params.extraAdd)}</span></div>
       <div class="breakdown-row total"><span>세전 합계</span><span class="amt">${won(r.grossSalary)}</span></div>
       <div class="breakdown-row"><span>원천징수 3.3%</span><span class="amt">-${won(r.taxAmount)}</span></div>
       <div class="breakdown-row total"><span>세후 실지급액</span><span class="amt">${won(r.netSalary)}</span></div>
-      <p style="font-size:11px;color:var(--sub);margin-top:8px;">※ 생명사수당·손보수당·BP·유지수수료는 전월(${r.productionMonth})에 입력해둔 값이 이번 달에 지급되는 방식이에요. 이번 달 "내 실적 직접 입력"에서 수당율을 바꿔도 이번 달 급여에는 반영되지 않고, 다음 달 급여에 반영됩니다 (수당율·유지수당율·BP·유지CANP는 저장 안 하면 직전에 저장했던 값을 그대로 이어서 씁니다).</p>
-      <p style="font-size:11px;color:var(--amber);margin-top:6px;">⚠️ 이번 달 급여가 이상하게 나온다면, 지금 보고 있는 달이 아니라 전월 탭에서 수당율/BP가 제대로 입력되어 있는지 확인해보시면 될 거예요.</p>
+      <p style="font-size:11px;color:var(--sub);margin-top:8px;">※ CANP·손보월납은 전월(${r.productionMonth}) 실적이 이번 달에 지급돼요. 수당율·유지수당율·BP·유지CANP는 지금 보고 있는 달(${monthStr})의 「내 실적 직접 입력」 값이 바로 반영돼요 (저장 안 한 달은 직전에 저장한 값을 이어서 씀).</p>
+      <p style="font-size:11px;color:var(--amber);margin-top:6px;">⚠️ 급여가 이상하게 나오면 전월(${r.productionMonth}) 계약 입력이 빠졌는지 먼저 확인해보세요.</p>
     </div>
     <div class="card">
       <h2>이번 달 새로 적립된 시책</h2>
